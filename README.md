@@ -9,6 +9,17 @@ A local/NAS computer vision platform for exploring datasets, inspecting ground-t
 - **Model Training:** Train **DeepLabV3**, **SegFormer** (segmentation), and **Faster R-CNN** (object detection) with live loss/metric charts.
 - **Experiment Tracking:** Logs parameters, metrics, and checkpoints to **MLflow**.
 
+## Preview
+
+### Dataset Explorer
+![Dataset Explorer](docs/images/datasets.png)
+
+### Model Training
+![Model Training](docs/images/train.png)
+
+### Training Runs
+![Training Runs](docs/images/runs.png)
+
 ## Quick Start
 
 ### 1. Environment Setup
@@ -27,14 +38,38 @@ npm run setup
 
 ### 3. Prepare a Dataset
 
-Index a local dataset folder (e.g. `datasets/` or `synthetic_data/`):
+Generate the built-in synthetic dataset and index it:
 
 ```powershell
 cd cv-platform-backend
-python -m dataloader.explore ..\datasets --out ..\inventory
+python -m dataloader.synthetic --out ..\synthetic_data
+python -m dataloader.explore ..\synthetic_data --out ..\inventory
 ```
 
-*(Supported layouts: `images/` + `masks/` for segmentation, or `images/` + `annotations/*.json` for detection.)*
+Or point `dataloader.explore` at any local folder (you can also switch folders later in the UI via **Change Source** → **Browse...**).
+
+#### Supported Dataset Formats
+
+- **Browsing & Previewing (`Datasets` tab):**  
+  Any local folder (or TrueNAS path) with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.csv`, `.json`, `.npy`, or `.txt` files.
+- **Training (`Train` tab):** requires paired ground truth in one of two formats:
+  - **Segmentation (`DeepLabV3`, `SegFormer`):**  
+    Images in `images/` (or `image/`) paired by filename stem with `.png` masks in `masks/`, `mask/`, or `FinalImageMask_<ClassName>/` (supports binary `0/255` and integer label-ID `0, 1, 2...` masks).
+    ```text
+    my_dataset/
+    ├── images/   # frame_0001.png, ...
+    └── masks/    # frame_0001_mask.png (or frame_0001.png)
+    ```
+  - **Object Detection (`Faster R-CNN`):**  
+    Images in `images/` (or `image/`) paired by filename stem with per-image `.json` files in `annotations/` (or `labels/`):
+    ```text
+    my_dataset/
+    ├── images/       # frame_0001.png, ...
+    └── annotations/  # frame_0001.json -> {"image": "...", "objects": [{"bbox": [x, y, w, h], "label": "class"}]}
+    ```
+  *(Note: folders without paired masks or JSON bounding boxes — e.g. classification-only folders, `.csv`, or `.npy` — are browse-only.)*
+
+For a real public dataset, you can download the [Penn-Fudan Pedestrian Dataset](https://www.cis.upenn.edu/~jshi/ped_html/PennFudanPed.zip) and rename `PNGImages/` → `images/` and `PedMasks/` → `masks/`.
 
 ### 4. Run the App
 
