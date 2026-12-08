@@ -1,13 +1,15 @@
-# CV Platform
+# COM Vision Workbench
 
-A local/NAS computer vision platform for exploring datasets, inspecting ground-truth masks and bounding boxes, training segmentation and object detection models, and tracking runs with MLflow.
+When you build a computer vision model, you normally have to run separate scripts just to check if your images and labels match, view masks, train the model, and track results.
+
+**COM Vision Workbench** puts all of that in one web app. You can open a folder on your computer (or connect a TrueNAS server in `.env`), check your masks and bounding boxes, train **DeepLabV3**, **SegFormer** (segmentation), or **Faster R-CNN** (object detection) on **CPU or NVIDIA GPU**, and view every run and checkpoint in **MLflow**.
 
 ## Features
 
-- **Dataset Explorer:** Browse local folders or TrueNAS datasets, preview images, ground-truth segmentation masks (side-by-side & overlay blend), JSON bounding boxes, and CSV/JSON files.
-- **In-Browser Folder Picker:** Switch dataset directories directly from the UI via **Change Source** → **Browse...**.
-- **Model Training:** Train **DeepLabV3**, **SegFormer** (segmentation), and **Faster R-CNN** (object detection) with live loss/metric charts.
-- **Experiment Tracking:** Logs parameters, metrics, and checkpoints to **MLflow**.
+- **Browse Datasets:** Open local folders (or TrueNAS if configured) to view images, masks (side-by-side or overlay), bounding-box JSONs, and CSV files.
+- **Folder Picker:** Switch dataset folders right in the browser using **Change Source** → **Browse...**.
+- **Train Models:** Train **DeepLabV3**, **SegFormer**, or **Faster R-CNN** on CPU or NVIDIA GPU with live loss and metric charts.
+- **Track Runs:** Automatically saves settings, metrics, and checkpoints to **MLflow**.
 
 ## Preview
 
@@ -67,9 +69,9 @@ Or point `dataloader.explore` at any local folder (you can also switch folders l
     ├── images/       # frame_0001.png, ...
     └── annotations/  # frame_0001.json -> {"image": "...", "objects": [{"bbox": [x, y, w, h], "label": "class"}]}
     ```
-  *(Note: folders without paired masks or JSON bounding boxes — e.g. classification-only folders, `.csv`, or `.npy` — are browse-only.)*
+  *(Note: folders without paired masks or JSON bounding boxes, e.g. classification-only folders, `.csv`, or `.npy`, are browse-only.)*
 
-For a real public dataset, you can download the [Penn-Fudan Pedestrian Dataset](https://www.cis.upenn.edu/~jshi/ped_html/PennFudanPed.zip) and rename `PNGImages/` → `images/` and `PedMasks/` → `masks/`.
+**Public dataset example:** Download the [Penn-Fudan Pedestrian Dataset](https://www.cis.upenn.edu/~jshi/ped_html/PennFudanPed.zip), extract it, and rename `PNGImages/` to `images/` and `PedMasks/` to `masks/`.
 
 ### 4. Run the App
 
@@ -90,6 +92,12 @@ Run the full stack (`frontend`, `backend`, `mlflow`):
 ```bash
 cd cv-platform-infrastructure
 docker compose --env-file ../.env up -d --build
+```
+
+With NVIDIA GPU support:
+
+```bash
+docker compose --env-file ../.env -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 ```
 
 - **Frontend:** `http://localhost:3000`
