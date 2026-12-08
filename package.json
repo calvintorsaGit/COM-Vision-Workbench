@@ -1,0 +1,21 @@
+{
+  "name": "cv-platform",
+  "private": true,
+  "description": "Task runner for the CV Platform monorepo (backend + frontend).",
+  "scripts": {
+    "setup": "npm run setup:backend && npm run setup:frontend",
+    "setup:backend": "cd cv-platform-backend && python -m pip install -r requirements.txt",
+    "setup:frontend": "cd cv-platform-frontend && npm install",
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "cd cv-platform-backend && python -m uvicorn api.app:app --reload --host 127.0.0.1 --port 8000",
+    "dev:frontend": "cd cv-platform-frontend && npm run dev",
+    "viewer:legacy": "cd cv-platform-backend && python -m dataloader.viewer --inventory ../inventory/inventory.json",
+    "mlflow": "cd cv-platform-backend && python -m mlflow ui --backend-store-uri ./mlruns --host 127.0.0.1 --port 5000",
+    "test": "npm run test:backend && npm run test:frontend",
+    "test:backend": "cd cv-platform-backend && python -m unittest discover -s tests -p \"test_*.py\"",
+    "test:frontend": "cd cv-platform-frontend && npm test",
+    "docker:up": "cd cv-platform-infrastructure && docker compose --env-file ../.env up -d --build",
+    "docker:up:gpu": "cd cv-platform-infrastructure && docker compose --env-file ../.env -f docker-compose.yml -f docker-compose.gpu.yml up -d --build",
+    "docker:down": "cd cv-platform-infrastructure && docker compose down"
+  }
+}

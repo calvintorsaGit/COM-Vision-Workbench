@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.nas_cache/
+inventory/
+synthetic_data/
+checkpoints/
+mlruns/
+mlartifacts/
+.cache/
+cv-platform-frontend/node_modules/
+cv-platform-frontend/dist/
+*.tsbuildinfo
+datasets/

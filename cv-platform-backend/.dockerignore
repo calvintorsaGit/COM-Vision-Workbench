@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+mlruns/
+mlartifacts/
+checkpoints/
+.nas_cache/
+inventory/
+synthetic_data/
+tests/

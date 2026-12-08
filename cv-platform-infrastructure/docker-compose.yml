@@ -1,0 +1,53 @@
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.1.0
+    container_name: cv-platform-mlflow
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+
+  backend:
+    build:
+      context: ../cv-platform-backend
+      dockerfile: Dockerfile
+    container_name: cv-platform-backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      MLFLOW_UI_URL: ${MLFLOW_UI_URL:-http://localhost:5000}
+      INVENTORY_PATH: /data/inventory/inventory.json
+      CHECKPOINT_DIR: /app/checkpoints
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ../inventory:/data/inventory
+      - ../.nas_cache:/app/.nas_cache
+      - checkpoints_data:/app/checkpoints
+    depends_on:
+      - mlflow
+
+  frontend:
+    build:
+      context: ../cv-platform-frontend
+      dockerfile: Dockerfile
+    container_name: cv-platform-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+      - mlflow
+
+volumes:
+  mlflow_data:
+  checkpoints_data:
