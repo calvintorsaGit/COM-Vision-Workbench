@@ -263,6 +263,9 @@ describe('CV Platform Train & Runs Flow', () => {
       expect(screen.getByText('run_abc123')).toBeInTheDocument();
       expect(screen.getByText('deeplabv3')).toBeInTheDocument();
       expect(screen.getByText(/val_miou: 0\.8765/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '.pt' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'TorchScript' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'ONNX' })).toBeInTheDocument();
     });
   });
 

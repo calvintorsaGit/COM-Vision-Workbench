@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, ExternalLink, BarChart3 } from 'lucide-react';
+import { RefreshCw, ExternalLink, BarChart3, Download } from 'lucide-react';
 import { ResultRunItem } from '../types';
 
 function statusBadgeClass(status: string): string {
@@ -21,6 +21,38 @@ export default function RunsPanel() {
   const [mlflowUrl, setMlflowUrl] = useState<string>('http://localhost:5000');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExport = async (run: ResultRunItem, mode: 'pt' | 'torchscript' | 'onnx') => {
+    const key = `${run.run_id}:${mode}`;
+    setExportingKey(key);
+    setExportError(null);
+    const url =
+      mode === 'pt'
+        ? `/api/results/runs/${encodeURIComponent(run.run_id)}/download`
+        : `/api/results/runs/${encodeURIComponent(run.run_id)}/export?format=${mode}`;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Export failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const ext = mode === 'pt' ? 'pt' : mode === 'torchscript' ? 'torchscript.pt' : 'onnx';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${run.model_name || 'model'}_${run.run_id}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    } catch (err: any) {
+      setExportError(err.message || 'Failed to export model.');
+    } finally {
+      setExportingKey(null);
+    }
+  };
 
   const fetchRuns = async () => {
     setLoading(true);
@@ -77,6 +109,12 @@ export default function RunsPanel() {
           </div>
         </div>
 
+        {exportError && (
+          <div className="mb-3 p-3 rounded-lg bg-red-500/15 border border-red-500/30 text-red-600 text-xs">
+            {exportError}
+          </div>
+        )}
+
         {loading ? (
           <div className="text-[#6b7280] p-4 text-xs">Loading runs...</div>
         ) : error ? (
@@ -100,6 +138,7 @@ export default function RunsPanel() {
                   <th className="px-3 py-2.5">Train Loss</th>
                   <th className="px-3 py-2.5">Best Metric</th>
                   <th className="px-3 py-2.5">MLflow ID</th>
+                  <th className="px-3 py-2.5">Export</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e2e8f0]">
@@ -130,6 +169,35 @@ export default function RunsPanel() {
                     </td>
                     <td className="px-3 py-2 font-mono text-[#6b7280]">
                       {run.mlflow_run_id ? run.mlflow_run_id.slice(0, 10) : '-'}
+                    </td>
+                    <td className="px-3 py-2">
+                      {run.checkpoint_path ? (
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { mode: 'pt', label: '.pt' },
+                              { mode: 'torchscript', label: 'TorchScript' },
+                              { mode: 'onnx', label: 'ONNX' },
+                            ] as const
+                          ).map(({ mode, label }) => {
+                            const busy = exportingKey === `${run.run_id}:${mode}`;
+                            return (
+                              <button
+                                key={mode}
+                                type="button"
+                                disabled={exportingKey !== null}
+                                onClick={() => handleExport(run, mode)}
+                                className="px-2 py-1 rounded text-[11px] font-medium bg-white text-[#1f2937] border border-[#cbd5e1] hover:bg-slate-100 disabled:opacity-50 inline-flex items-center gap-1 transition"
+                              >
+                                <Download size={11} />
+                                {busy ? '...' : label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-[#9ca3af]">-</span>
+                      )}
                     </td>
                   </tr>
                 ))}

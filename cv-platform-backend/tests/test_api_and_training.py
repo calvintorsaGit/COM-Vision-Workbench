@@ -288,6 +288,35 @@ class TestApiAndTraining(unittest.TestCase):
             arr = np.array(out_im)
             self.assertGreater(int(arr.max()), 100)
 
+    def test_download_and_export_torchscript(self) -> None:
+        import torch
+        from ml.models import build_model
+        from ml.trainer import CheckpointManager
+
+        run_id = "export_test_run"
+        old_ckpt_dir = os.environ.get("CHECKPOINT_DIR")
+        os.environ["CHECKPOINT_DIR"] = str(self.root / "checkpoints")
+        try:
+            model = build_model("deeplabv3", num_classes=3, pretrained=False)
+            CheckpointManager(self.root / "checkpoints").save(
+                run_id=run_id, epoch=1, model=model, is_best=True
+            )
+
+            dl_res = api_app.api_download_checkpoint(run_id)
+            self.assertTrue(Path(dl_res.path).exists())
+
+            ts_res = api_app.api_export_model(run_id, format="torchscript", image_size=64)
+            ts_path = Path(ts_res.path)
+            self.assertTrue(ts_path.exists())
+            loaded = torch.jit.load(str(ts_path))
+            out = loaded(torch.randn(1, 3, 64, 64))
+            self.assertEqual(tuple(out.shape), (1, 3, 64, 64))
+        finally:
+            if old_ckpt_dir is None:
+                os.environ.pop("CHECKPOINT_DIR", None)
+            else:
+                os.environ["CHECKPOINT_DIR"] = old_ckpt_dir
+
 
 if __name__ == "__main__":
     unittest.main()

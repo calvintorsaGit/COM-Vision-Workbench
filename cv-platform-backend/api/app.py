@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from dataloader.explore import build_inventory, save as save_inventory
@@ -543,7 +543,11 @@ def api_results_runs() -> dict[str, Any]:
                 "best_metric": best_val if best_val != "" else None,
                 "classes": [c for c in classes_raw.split(",") if c and c != "all"],
                 "started_at": r.get("start_time", ""),
-                "checkpoint_path": None,
+                "checkpoint_path": (
+                    str(ckpt)
+                    if (ckpt := _resolve_run_checkpoint(str(r.get("params.run_id") or ml_id[:12])))
+                    else None
+                ),
             }
         )
 
@@ -551,3 +555,127 @@ def api_results_runs() -> dict[str, Any]:
         "runs": unified,
         "mlflow_ui_url": os.getenv("MLFLOW_UI_URL", "http://localhost:5000"),
     }
+
+
+def _resolve_run_checkpoint(run_id: str) -> Path | None:
+    """Locate best.pt (or latest epoch_*.pt) for a run ID."""
+    job = JOB_MANAGER.get_status(run_id)
+    if job and job.get("checkpoint_path"):
+        p = Path(job["checkpoint_path"])
+        if p.exists():
+            return p
+
+    ckpt_root = Path(os.getenv("CHECKPOINT_DIR", "checkpoints"))
+    run_dir = ckpt_root / run_id
+    if not run_dir.is_dir():
+        return None
+    best = run_dir / "best.pt"
+    if best.exists():
+        return best
+    epochs = sorted(run_dir.glob("epoch_*.pt"))
+    return epochs[-1] if epochs else None
+
+
+def _infer_model_from_state_dict(state_dict: dict[str, Any]) -> tuple[str, int]:
+    """Infer (model_name, num_classes) from saved state_dict keys."""
+    if "classifier.4.weight" in state_dict:
+        return "deeplabv3", int(state_dict["classifier.4.weight"].shape[0])
+    if "decode_head.classifier.weight" in state_dict:
+        return "segformer", int(state_dict["decode_head.classifier.weight"].shape[0])
+    if "roi_heads.box_predictor.cls_score.weight" in state_dict:
+        return "faster_rcnn", int(state_dict["roi_heads.box_predictor.cls_score.weight"].shape[0])
+    raise ValueError("Could not infer model architecture from checkpoint state_dict.")
+
+
+@app.get("/api/results/runs/{run_id}/download")
+def api_download_checkpoint(run_id: str) -> FileResponse:
+    ckpt_path = _resolve_run_checkpoint(run_id)
+    if ckpt_path is None:
+        raise HTTPException(status_code=404, detail=f"Checkpoint not found for run '{run_id}'.")
+    job = JOB_MANAGER.get_status(run_id)
+    prefix = job["model_name"] if job and job.get("model_name") else "model"
+    return FileResponse(
+        path=str(ckpt_path),
+        media_type="application/octet-stream",
+        filename=f"{prefix}_{run_id}.pt",
+    )
+
+
+@app.get("/api/results/runs/{run_id}/export")
+def api_export_model(
+    run_id: str,
+    format: Annotated[str, Query()] = "torchscript",
+    image_size: Annotated[int, Query(ge=32, le=2048)] = 256,
+) -> FileResponse:
+    import importlib.util
+    import torch
+    from ml.models import build_model, get_model_spec
+
+    fmt = format.lower().strip()
+    if fmt not in ("torchscript", "onnx"):
+        raise HTTPException(status_code=400, detail=f"Unsupported export format '{format}'. Use 'torchscript' or 'onnx'.")
+
+    if fmt == "onnx" and importlib.util.find_spec("onnx") is None:
+        raise HTTPException(
+            status_code=400,
+            detail="ONNX export requires the 'onnx' package. Install it with: pip install onnx",
+        )
+
+    ckpt_path = _resolve_run_checkpoint(run_id)
+    if ckpt_path is None:
+        raise HTTPException(status_code=404, detail=f"Checkpoint not found for run '{run_id}'.")
+
+    payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    state_dict = payload.get("model_state_dict") or payload
+    model_name, num_classes = _infer_model_from_state_dict(state_dict)
+
+    spec = get_model_spec(model_name)
+    model = build_model(model_name, num_classes=num_classes, pretrained=False)
+    model.load_state_dict(state_dict)
+    model.eval()
+
+    class _SegWrapper(torch.nn.Module):
+        def __init__(self, inner: torch.nn.Module, name: str) -> None:
+            super().__init__()
+            self.inner = inner
+            self.name = name
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out = self.inner(x)
+            return out.logits if self.name == "segformer" else out["out"]
+
+    export_module: torch.nn.Module = (
+        model if spec.task == "detection" else _SegWrapper(model, model_name).eval()
+    )
+    dummy = torch.randn(1, 3, image_size, image_size)
+
+    if fmt == "torchscript":
+        out_path = ckpt_path.parent / "model.torchscript.pt"
+        if spec.task == "detection":
+            scripted = torch.jit.script(export_module)
+        else:
+            with torch.no_grad():
+                scripted = torch.jit.trace(export_module, dummy)
+        torch.jit.save(scripted, str(out_path))
+        return FileResponse(
+            path=str(out_path),
+            media_type="application/octet-stream",
+            filename=f"{model_name}_{run_id}.torchscript.pt",
+        )
+
+    out_path = ckpt_path.parent / "model.onnx"
+    with torch.no_grad():
+        torch.onnx.export(
+            export_module,
+            dummy if spec.task != "detection" else [dummy[0]],
+            str(out_path),
+            input_names=["input"],
+            output_names=["logits"] if spec.task != "detection" else ["boxes", "labels", "scores"],
+            opset_version=17,
+            dynamo=False,
+        )
+    return FileResponse(
+        path=str(out_path),
+        media_type="application/octet-stream",
+        filename=f"{model_name}_{run_id}.onnx",
+    )
